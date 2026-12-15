@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adventure Land Launcher PoC</title>
+<style>
+  :root {
+    --bg: #111318;
+    --panel: #1a1e26;
+    --border: #2a303c;
+    --text: #e6e9ef;
+    --muted: #8b94a6;
+    --accent: #4c8bf5;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --danger: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 system-ui, -apple-system, sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .stat-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .stat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .stat-title { font-weight: 600; font-size: 13px; }
+  .stat-nums { font-size: 15px; font-weight: 600; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .stat-nums span { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 8px; }
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--muted);
+    margin-right: 8px;
+  }
+  .dot.ok { background: var(--ok); }
+  .dot.busy { background: var(--warn); }
+  input, select {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font: inherit;
+  }
+  input[name="name"], select[name="char_select"] { flex: 1 1 160px; }
+  select[name="char_select"] { cursor: pointer; }
+  select[name="realm"] { min-width: 120px; cursor: pointer; }
+  input[name="code_slot"] { flex: 1 1 130px; }
+  button {
+    background: #252b36;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 12px;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .char-list { display: flex; flex-direction: column; gap: 10px; }
+  .char {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .char-name { font-weight: 600; }
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    margin-left: 6px;
+    color: var(--muted);
+  }
+  .badge.playing { color: var(--ok); border-color: var(--ok); }
+  .badge.needs_login, .badge.disconnected, .badge.unresponsive, .badge.char_select { color: var(--danger); border-color: var(--danger); }
+  .badge.headless { color: var(--ok); border-color: var(--border); }
+  .badge.shown { color: var(--accent); border-color: var(--accent); }
+  .badge.hidden { color: var(--warn); border-color: var(--warn); }
+  .msg { margin-top: 10px; font-size: 12px; color: var(--warn); min-height: 18px; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .detail { margin-top: 4px; max-width: 460px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 640px) { .stats-grid { grid-template-columns: 1fr; } .char { flex-direction: column; align-items: flex-start; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Adventure Land Launcher</h1>
+      <div class="meta" id="browser-info">Connecting...</div>
+    </div>
+    <div class="row">
+      <div>
+        <span class="dot" id="dot-login"></span><span id="state-login" class="meta">Not logged in</span>
+      </div>
+      <button id="btn-login">Login</button>
+      <button id="btn-restart">Restart</button>
+    </div>
+  </header>
+
+  <section class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-head">
+        <span class="stat-title">Full Headless Browser</span>
+        <span class="meta" id="headless-state">Idle</span>
+      </div>
+      <div class="meta">No window, no canvas rendering (lowest resource use)</div>
+      <div class="stat-nums" id="headless-stats">0.0% CPU · 0.0% GPU <span>0 MB RAM</span></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-head">
+        <span class="stat-title">Takeover / Semi-Headless Browser</span>
+        <span class="meta" id="takeover-state">Idle</span>
+      </div>
+      <div class="meta">Visible window for control, or minimized with graphics paused</div>
+      <div class="stat-nums" id="takeover-stats">0.0% CPU · 0.0% GPU <span>0 MB RAM</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <form class="row" id="start-form">
+      <select name="char_select" id="char-select" aria-label="Character" style="display:none"></select>
+      <input name="name" id="char-input" placeholder="Character name" required autocomplete="off">
+      <button type="button" id="btn-refresh-chars" title="Refresh account characters" style="display:none">↻</button>
+      <select name="realm" aria-label="Realm" required>
+        <option value="">Loading realms...</option>
+      </select>
+      <input name="code_slot" placeholder="Code slot (optional)">
+      <button type="submit" class="primary" id="btn-launch">Launch Headless</button>
+    </form>
+    <div class="msg" id="message"></div>
+  </section>
+
+  <section class="card">
+    <div class="char-list" id="char-list">
+      <div class="empty">No characters running.</div>
+    </div>
+  </section>
+</main>
+
+<script>
+var defaults_loaded = false;
+var default_realm = "";
+var realm_touched = false;
+var chars_auto_fetched = false;
+var chars_refreshing = false;
+var last_chars_sig = "";
+var message_el = document.getElementById("message");
+var list_el = document.getElementById("char-list");
+var form = document.getElementById("start-form");
+var char_select = document.getElementById("char-select");
+var char_input = document.getElementById("char-input");
+var btn_refresh_chars = document.getElementById("btn-refresh-chars");
+var realm_select = form.realm;
+var btn_launch = document.getElementById("btn-launch");
+var btn_login = document.getElementById("btn-login");
+var btn_restart = document.getElementById("btn-restart");
+var dot_login = document.getElementById("dot-login");
+var state_login = document.getElementById("state-login");
+
+realm_select.onchange = function () { realm_touched = true; };
+
+function sync_char_input_visibility() {
+  var has_dropdown = char_select.style.display !== "none";
+  var use_custom = !has_dropdown || char_select.value === "__custom__";
+  char_input.style.display = use_custom ? "" : "none";
+  char_input.required = use_custom;
+  if (has_dropdown && char_select.value === "__custom__") char_input.focus();
+}
+
+char_select.onchange = sync_char_input_visibility;
+
+function render_account_characters(account_chars, running_map, logged_in) {
+  btn_refresh_chars.style.display = logged_in ? "" : "none";
+  btn_refresh_chars.disabled = chars_refreshing;
+
+  var list = Array.isArray(account_chars) ? account_chars : [];
+  if (!list.length) {
+    last_chars_sig = "";
+    char_select.style.display = "none";
+    sync_char_input_visibility();
+    return;
+  }
+
+  var sig = list.map(function (c) {
+    return c.name + ":" + (c.type || "") + ":" + (c.level || 0) + ":" + (running_map[c.name] ? "1" : "0");
+  }).join("|");
+  char_select.style.display = "";
+  if (sig !== last_chars_sig) {
+    var prev = char_select.value;
+    last_chars_sig = sig;
+    char_select.innerHTML = "";
+    list.forEach(function (c) {
+      var opt = document.createElement("option");
+      opt.value = c.name;
+      opt.dataset.running = running_map[c.name] ? "1" : "0";
+      var meta = [];
+      if (c.level) meta.push("Lv " + c.level);
+      if (c.type) meta.push(c.type);
+      if (running_map[c.name]) meta.push("running");
+      opt.textContent = c.name + (meta.length ? " (" + meta.join(" · ") + ")" : "");
+      char_select.appendChild(opt);
+    });
+    var custom_opt = document.createElement("option");
+    custom_opt.value = "__custom__";
+    custom_opt.textContent = "Other character...";
+    char_select.appendChild(custom_opt);
+
+    var kept = false;
+    if (prev) {
+      for (var i = 0; i < char_select.options.length; i++) {
+        if (char_select.options[i].value === prev) {
+          char_select.value = prev;
+          kept = true;
+          break;
+        }
+      }
+    }
+    if (!kept) {
+      var first_idle = list.find(function (c) { return !running_map[c.name]; });
+      char_select.value = first_idle ? first_idle.name : list[0].name;
+    }
+  }
+  sync_char_input_visibility();
+}
+
+async function refresh_account_characters(silent) {
+  if (chars_refreshing) return;
+  chars_refreshing = true;
+  btn_refresh_chars.disabled = true;
+  try {
+    var res = await fetch("/api/characters/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}"
+    });
+    var data = await res.json();
+    if (!data.ok && !silent) set_message("Error: " + (data.reason || "could not load characters"));
+  } catch (error) {
+    if (!silent) set_message("Error: could not load characters");
+  } finally {
+    chars_refreshing = false;
+    btn_refresh_chars.disabled = false;
+    await refresh();
+  }
+}
+
+btn_refresh_chars.onclick = function () { refresh_account_characters(false); };
+
+function apply_default_realm() {
+  if (realm_touched || !default_realm) return;
+  for (var i = 0; i < realm_select.options.length; i++) {
+    if (realm_select.options[i].value === default_realm) {
+      realm_select.value = default_realm;
+      return;
+    }
+  }
+  if (realm_select.options.length && realm_select.options[0].value) {
+    var parts = default_realm.split("/");
+    var opt = document.createElement("option");
+    opt.value = default_realm;
+    opt.textContent = parts.join(" ");
+    realm_select.appendChild(opt);
+    realm_select.value = default_realm;
+  }
+}
+
+function populate_realms(realms) {
+  var prev = realm_touched ? realm_select.value : "";
+  realm_select.innerHTML = "";
+  var groups = {};
+  var order = [];
+  realms.forEach(function (r) {
+    if (!groups[r.region]) {
+      groups[r.region] = [];
+      order.push(r.region);
+    }
+    groups[r.region].push(r);
+  });
+  order.forEach(function (region) {
+    var og = document.createElement("optgroup");
+    og.label = region;
+    groups[region].forEach(function (r) {
+      var opt = document.createElement("option");
+      opt.value = r.region + "/" + r.server;
+      var label = r.region + " " + r.server;
+      if (r.gameplay && r.gameplay !== "normal") label += " (" + r.gameplay + ")";
+      opt.textContent = label;
+      og.appendChild(opt);
+    });
+    realm_select.appendChild(og);
+  });
+  if (prev) {
+    realm_select.value = prev;
+  } else {
+    apply_default_realm();
+  }
+}
+
+async function load_realms() {
+  try {
+    var res = await fetch("/api/realms");
+    var data = await res.json();
+    if (data && Array.isArray(data.realms) && data.realms.length) {
+      populate_realms(data.realms);
+      return;
+    }
+  } catch (error) {
+    // Retry on next refresh if server was starting up.
+  }
+  setTimeout(load_realms, 3000);
+}
+
+var mode_labels = {
+  headless: "Full Headless",
+  shown: "Visible Window",
+  hidden: "Semi-Headless (Minimized)"
+};
+
+function set_message(text) {
+  message_el.textContent = text || "";
+}
+
+async function post(url, body) {
+  set_message("");
+  var res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  var data = await res.json();
+  if (!data.ok) set_message("Error: " + (data.reason || "request failed"));
+  await refresh();
+}
+
+function render_stat(prefix, running, stat) {
+  var state_el = document.getElementById(prefix + "-state");
+  var nums_el = document.getElementById(prefix + "-stats");
+  state_el.textContent = running ? "Running" : "Idle";
+  var cpu = stat ? stat.cpu : 0;
+  var gpu = stat && stat.gpu ? stat.gpu : 0;
+  var mem = stat ? stat.mem_mb : 0;
+  var procs = stat ? stat.procs : 0;
+  nums_el.innerHTML = cpu.toFixed(1) + "% CPU · " + gpu.toFixed(1) + "% GPU <span>" + mem + " MB RAM" + (procs ? " · " + procs + " procs" : "") + "</span>";
+}
+
+function render(status) {
+  document.getElementById("browser-info").textContent = "Browser: " + status.browser;
+
+  var login = status.login || {};
+  dot_login.className = "dot" + (login.logging_in ? " busy" : login.logged_in ? " ok" : "");
+  if (login.logging_in) {
+    state_login.textContent = login.logged_in ? "Logged in (close window)" : "Waiting for login...";
+    btn_login.textContent = "Open...";
+    btn_login.disabled = true;
+  } else {
+    state_login.textContent = login.logged_in ? "Logged in" : "Not logged in";
+    btn_login.textContent = login.logged_in ? "Re-login" : "Login";
+    btn_login.disabled = status.headless_running;
+  }
+  btn_launch.disabled = !!login.logging_in;
+
+  render_account_characters(login.characters, status.characters || {}, !!login.logged_in);
+  if (login.logged_in && !login.logging_in && (!login.characters || !login.characters.length) && !chars_auto_fetched) {
+    chars_auto_fetched = true;
+    refresh_account_characters(true);
+  }
+
+  var s = status.stats || {};
+  render_stat("headless", status.headless_running, s.headless);
+  render_stat("takeover", status.takeover_running, s.takeover);
+
+  if (!defaults_loaded && status.defaults) {
+    defaults_loaded = true;
+    default_realm = (status.defaults.region || "US") + "/" + (status.defaults.server || "I");
+    apply_default_realm();
+    form.code_slot.value = status.defaults.code_slot || "";
+  }
+
+  var names = Object.keys(status.characters).sort();
+  if (!names.length) {
+    list_el.innerHTML = '<div class="empty">No characters running.</div>';
+    return;
+  }
+
+  list_el.innerHTML = "";
+  names.forEach(function (name) {
+    var c = status.characters[name];
+    var row = document.createElement("div");
+    row.className = "char";
+
+    var info = document.createElement("div");
+    var header = document.createElement("div");
+
+    var name_el = document.createElement("span");
+    name_el.className = "char-name";
+    name_el.textContent = name;
+    header.appendChild(name_el);
+
+    var mode_el = document.createElement("span");
+    mode_el.className = "badge " + c.mode;
+    mode_el.textContent = mode_labels[c.mode] || c.mode;
+    header.appendChild(mode_el);
+
+    var state_el = document.createElement("span");
+    state_el.className = "badge " + c.state;
+    state_el.textContent = c.state;
+    header.appendChild(state_el);
+
+    var realm_el = document.createElement("span");
+    realm_el.className = "meta";
+    realm_el.style.marginLeft = "8px";
+    realm_el.textContent = c.region + " " + c.server;
+    header.appendChild(realm_el);
+
+    info.appendChild(header);
+    if (c.detail) {
+      var detail_el = document.createElement("div");
+      detail_el.className = "meta detail";
+      detail_el.textContent = c.detail;
+      info.appendChild(detail_el);
+    }
+
+    var actions = document.createElement("div");
+    actions.className = "row";
+
+    function add_btn(label, cls, on_click) {
+      var b = document.createElement("button");
+      b.textContent = label;
+      if (cls) b.className = cls;
+      b.onclick = async function () {
+        b.disabled = true;
+        try { await on_click(); } finally { b.disabled = false; }
+      };
+      actions.appendChild(b);
+    }
+
+    if (c.mode === "headless") {
+      add_btn("Take Over", "primary", function () { return post("/api/takeover", { action: "take", name: name }); });
+    } else if (c.mode === "shown") {
+      add_btn("Minimize (Semi-Headless)", "", function () { return post("/api/takeover", { action: "hide", name: name }); });
+      add_btn("Return to Headless", "", function () { return post("/api/takeover", { action: "give_back", name: name }); });
+    } else if (c.mode === "hidden") {
+      add_btn("Show Window", "primary", function () { return post("/api/takeover", { action: "show", name: name }); });
+      add_btn("Return to Headless", "", function () { return post("/api/takeover", { action: "give_back", name: name }); });
+    }
+    add_btn("Stop", "danger", function () { return post("/api/character/stop", { name: name }); });
+
+    row.appendChild(info);
+    row.appendChild(actions);
+    list_el.appendChild(row);
+  });
+}
+
+async function refresh() {
+  try {
+    var res = await fetch("/api/status");
+    render(await res.json());
+  } catch (error) {
+    document.getElementById("browser-info").textContent = "Server offline";
+  }
+}
+
+form.onsubmit = async function (e) {
+  e.preventDefault();
+  var using_dropdown = char_select.style.display !== "none" && char_select.value !== "__custom__";
+  var name = using_dropdown ? char_select.value : char_input.value.trim();
+  if (!name) return;
+  var realm_parts = (realm_select.value || default_realm || "US/I").split("/");
+  await post("/api/character/start", {
+    name: name,
+    region: realm_parts[0] || "US",
+    server: realm_parts[1] || "I",
+    code_slot: form.code_slot.value.trim()
+  });
+  if (!using_dropdown) {
+    char_input.value = "";
+  } else {
+    for (var i = 0; i < char_select.options.length; i++) {
+      var opt = char_select.options[i];
+      if (opt.value && opt.value !== "__custom__" && opt.value !== name && opt.dataset.running !== "1") {
+        char_select.value = opt.value;
+        break;
+      }
+    }
+  }
+};
+
+btn_login.onclick = function () { post("/api/login", {}); };
+btn_restart.onclick = async function () {
+  btn_restart.disabled = true;
+  document.getElementById("browser-info").textContent = "Restarting...";
+  try {
+    await fetch("/api/restart", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  } catch (error) {
+    // Expected while server restarts.
+  }
+  setTimeout(function () {
+    btn_restart.disabled = false;
+    refresh();
+  }, 1200);
+};
+
+load_realms();
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
